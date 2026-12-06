@@ -1,4 +1,4 @@
-# videogameinsightsR (development version)
+# videogameinsightsR 0.3.1
 
 ## Paging fixes
 
