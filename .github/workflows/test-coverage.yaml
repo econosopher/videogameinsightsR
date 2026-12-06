@@ -14,6 +14,8 @@ jobs:
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       VGI_AUTH_TOKEN: ${{ secrets.VGI_AUTH_TOKEN }}
+      # Codecov rejects uploads without the repository upload token.
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
     steps:
       - uses: actions/checkout@v4
