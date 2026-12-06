@@ -1,3 +1,28 @@
+# videogameinsightsR (development version)
+
+## Paging fixes
+
+* `vgi_concurrent_players_by_date()`, `vgi_active_players_by_date()`,
+  `vgi_revenue_by_date()`, `vgi_units_sold_by_date()`,
+  `vgi_reviews_by_date()`, `vgi_followers_by_date()` and
+  `vgi_wishlists_by_date()` now follow the cursor through the whole
+  catalogue when no `steam_app_ids` are given. They used to fetch only the
+  first 1,000 catalogue rows and rank those as if they were the market. A
+  whole-catalogue call makes a few hundred requests. With
+  `vgi_active_players_by_date()`, `offset` and `limit` now slice the ranking
+  of the whole catalogue.
+* `vgi_games_metadata()` returns an empty tibble with a `NULL` `next_cursor`
+  when the cursor is past the last game, so `all_pages = TRUE` and manual
+  cursor loops end cleanly. The API answers that request with a 404; the
+  same 404 for explicitly requested `steam_app_ids`, `vgi_ids` or `slugs` is
+  still an error.
+* `vgi_all_games_regions()`, `vgi_all_games_top_countries()`,
+  `vgi_all_games_wishlist_countries()` and `vgi_all_games_playtime()` return
+  an empty result (with a `NULL` `next_cursor`) when no game past the cursor,
+  or none of the requested IDs, has data. The API answers those requests
+  with a 404 ("No games match the provided game identifiers"). Under
+  `all_pages = TRUE` the pages already fetched are kept.
+
 # videogameinsightsR 0.3.0
 
 The package now talks only to the v4 Video Game Insights API

@@ -476,6 +476,28 @@ warn_if_stale_ids <- function(steam_app_ids) {
   rows[1, , drop = FALSE]
 }
 
+#' Is this HTTP error the v4 API's way of saying "no rows on this page"?
+#'
+#' Two 404s mean an empty page rather than a bad request:
+#' * `player-insights/games/*` answers "No games match the provided game
+#'   identifiers" when no game past the cursor, or none of the requested
+#'   IDs, has data.
+#' * `games/metadata` answers "Requested game IDs are not valid VGI IDs" once
+#'   the cursor passes the last game. It sends the same body for unknown
+#'   `steamAppIds` / `vgiIds` / `slugs`, so that one only counts as an empty
+#'   page when the request has a cursor and no identifier filter.
+#' Every other error (other status, other body, other 404) is a real error.
+#' @noRd
+.vgi_is_empty_page_404 <- function(err, query_params = list()) {
+  if (!identical(as.integer(err$status), 404L)) return(FALSE)
+  # rlang::abort() folds the `body` it is given into the condition message.
+  body <- paste(c(conditionMessage(err), as.character(err$body)), collapse = " ")
+  if (grepl("No games match the provided game identifiers", body, fixed = TRUE)) return(TRUE)
+  has_ids <- any(c("steamAppIds", "vgiIds", "slugs") %in% names(query_params))
+  !has_ids && !is.null(query_params$cursor) &&
+    grepl("Requested game IDs are not valid VGI IDs", body, fixed = TRUE)
+}
+
 #' Fetch one or every page of a v4 cursor-paginated endpoint.
 #'
 #' Returns a list with `results` (data frame, possibly empty) and
@@ -487,6 +509,10 @@ warn_if_stale_ids <- function(steam_app_ids) {
 #' page and the same `nextCursor` (the last vgiId). A response whose
 #' `nextCursor` repeats the previous one is therefore a replay of a page
 #' already collected: it is discarded and paging stops.
+#'
+#' A 404 that only means "nothing here" (see `.vgi_is_empty_page_404()`) is
+#' an empty final page: rows already collected are kept and `next_cursor` is
+#' NULL.
 #' @noRd
 .vgi_fetch_v4_pages <- function(endpoint, query_params = list(), auth_token = NULL,
                                 headers = list(), all_pages = FALSE,
@@ -498,9 +524,15 @@ warn_if_stale_ids <- function(steam_app_ids) {
   repeat {
     qp <- query_params
     qp$cursor <- cursor
-    raw <- make_api_request(endpoint = endpoint, query_params = qp,
-                            auth_token = auth_token, method = "GET",
-                            headers = headers)
+    raw <- tryCatch(
+      make_api_request(endpoint = endpoint, query_params = qp,
+                       auth_token = auth_token, method = "GET",
+                       headers = headers),
+      vgi_http_error = function(e) {
+        if (.vgi_is_empty_page_404(e, qp)) return(list(nextCursor = NULL, results = data.frame()))
+        stop(e)
+      }
+    )
     rows <- .vgi_unwrap_results(raw)
     prev_next <- next_cursor
     next_cursor <- if (is.list(raw) && !is.data.frame(raw)) raw$nextCursor else NULL
