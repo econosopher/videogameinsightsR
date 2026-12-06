@@ -16,7 +16,9 @@ vgi_concurrent_players_by_date(
 in "YYYY-MM-DD" format.}
 
 \item{steam_app_ids}{Numeric vector. Optional Steam App IDs to filter results.
-If not provided, returns data for all available games.}
+If not provided, the whole catalogue is fetched by following the API
+cursor (1,000 games per request, a few hundred requests), so ranks cover
+every game with data on that date.}
 
 \item{auth_token}{Character string. Your VGI API authentication token.
 Defaults to the VGI_AUTH_TOKEN environment variable.}

@@ -6,7 +6,9 @@
 #' @param date Character string or Date. The date for which to retrieve data
 #'   in "YYYY-MM-DD" format.
 #' @param steam_app_ids Numeric vector. Optional Steam App IDs to filter results.
-#'   If not provided, returns data for all available games.
+#'   If not provided, the whole catalogue is fetched by following the API
+#'   cursor (1,000 games per request, a few hundred requests), so ranks cover
+#'   every game with data on that date.
 #' @param auth_token Character string. Your VGI API authentication token.
 #'   Defaults to the VGI_AUTH_TOKEN environment variable.
 #' @param headers List. Optional custom headers to include in the API request.
@@ -114,6 +116,7 @@ vgi_concurrent_players_by_date <- function(date,
     date = formatted_date,
     steam_app_ids = steam_app_ids,
     limit = fetch_limit,
+    all_pages = is.null(steam_app_ids),
     auth_token = auth_token,
     headers = headers
   )

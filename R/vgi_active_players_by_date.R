@@ -6,7 +6,9 @@
 #' @param date Character string or Date. The date for which to retrieve data
 #'   in "YYYY-MM-DD" format.
 #' @param steam_app_ids Numeric vector. Optional Steam App IDs to filter results.
-#'   If not provided, returns data for all available games.
+#'   If not provided, the whole catalogue is fetched by following the API
+#'   cursor (1,000 games per request, a few hundred requests), so ranks cover
+#'   every game with data on that date.
 #' @param offset Integer. How many results to skip over. Minimum is 0. Optional.
 #' @param limit Integer. Maximum number of results to return. Minimum is 1, 
 #'   maximum is 1000. Optional.
@@ -129,18 +131,21 @@ vgi_active_players_by_date <- function(date,
   }
   
   steam_app_ids <- if (is.null(steam_app_ids)) NULL else as.numeric(steam_app_ids)
-  fetch_limit <- if (!is.null(limit)) {
-    as.integer(limit + (offset %||% 0))
-  } else if (!is.null(steam_app_ids)) {
-    max(50, length(steam_app_ids) * 5)
-  } else {
+  # Without IDs every page is fetched (ranks need the whole catalogue);
+  # `offset` / `limit` then slice the ranked result.
+  fetch_limit <- if (is.null(steam_app_ids)) {
     1000
+  } else if (!is.null(limit)) {
+    min(1000, as.integer(limit + (offset %||% 0)))
+  } else {
+    min(1000, max(50, length(steam_app_ids) * 5))
   }
 
   result <- .vgi_historical_results(
     date = formatted_date,
     steam_app_ids = steam_app_ids,
     limit = fetch_limit,
+    all_pages = is.null(steam_app_ids),
     auth_token = auth_token,
     headers = headers
   )
