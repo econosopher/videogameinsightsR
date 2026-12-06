@@ -164,3 +164,35 @@ test_that("other errors are not mistaken for an empty page", {
   )
   expect_error(vgi_all_games_regions(cursor = 3, auth_token = "test"), class = "vgi_http_error")
 })
+
+test_that("single-game player-insights wrappers return their empty result for an unknown Steam ID", {
+  mock_pages(list(start = function() vgi_404(body_no_games)))
+  unknown <- 999999999
+
+  expect_equal(nrow(vgi_top_countries(unknown, auth_token = "test")), 0)
+  expect_named(vgi_top_countries(unknown, auth_token = "test"),
+               c("country", "country_name", "percentage", "rank"))
+  expect_equal(nrow(vgi_top_wishlist_countries(unknown, auth_token = "test")), 0)
+  expect_equal(nrow(vgi_top_regions(unknown, auth_token = "test")), 0)
+
+  regions <- vgi_insights_player_regions(unknown, auth_token = "test")
+  expect_equal(regions$steam_app_id, 999999999L)
+  expect_equal(nrow(regions$regions), 0)
+
+  playtime <- vgi_insights_playtime(unknown, auth_token = "test")
+  expect_equal(playtime$steam_app_id, 999999999L)
+  expect_true(is.na(playtime$avg_playtime))
+  expect_equal(nrow(playtime$playtime_ranges), 0)
+})
+
+test_that("single-game player-insights wrappers still raise other errors", {
+  mock_pages(list(start = function() vgi_404(body_bad_ids)))
+  expect_error(vgi_top_countries(730, auth_token = "test"), class = "vgi_http_error")
+  testthat::local_mocked_bindings(
+    make_api_request = function(...) {
+      rlang::abort(body_no_games, class = "vgi_http_error", status = 500L)
+    },
+    .package = "videogameinsightsR"
+  )
+  expect_error(vgi_insights_playtime(730, auth_token = "test"), class = "vgi_http_error")
+})

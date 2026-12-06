@@ -579,15 +579,19 @@ warn_if_stale_ids <- function(steam_app_ids) {
 
 #' One Steam game's record from a v4 multi-game player-insights endpoint,
 #' returned as a list whose nested breakdowns are data frames, or NULL when
-#' the API has no steam row for the game.
+#' the API has no steam row for the game or does not know the Steam App ID.
 #' @noRd
 .vgi_v4_game_record <- function(endpoint, steam_app_id, auth_token = NULL, headers = list()) {
-  raw <- make_api_request(
-    endpoint = endpoint,
-    query_params = list(steamAppIds = as.character(as.integer(steam_app_id))),
-    auth_token = auth_token,
-    method = "GET",
-    headers = headers
+  qp <- list(steamAppIds = as.character(as.integer(steam_app_id)))
+  # The API answers 404 "No games match the provided game identifiers" for a
+  # Steam App ID it does not know; that is "no record", like a missing row.
+  raw <- tryCatch(
+    make_api_request(endpoint = endpoint, query_params = qp, auth_token = auth_token,
+                     method = "GET", headers = headers),
+    vgi_http_error = function(e) {
+      if (.vgi_is_empty_page_404(e, qp)) return(NULL)
+      stop(e)
+    }
   )
   row <- .vgi_steam_row(.vgi_unwrap_results(raw), steam_app_id)
   if (is.null(row)) return(NULL)

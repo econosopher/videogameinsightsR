@@ -22,6 +22,11 @@
   or none of the requested IDs, has data. The API answers those requests
   with a 404 ("No games match the provided game identifiers"). Under
   `all_pages = TRUE` the pages already fetched are kept.
+* `vgi_insights_playtime()`, `vgi_insights_player_regions()`,
+  `vgi_top_regions()`, `vgi_top_countries()` and
+  `vgi_top_wishlist_countries()` return their empty result for a Steam App
+  ID the API does not know, as they already did for a known game without
+  data. They used to raise the same 404.
 
 # videogameinsightsR 0.3.0
 
