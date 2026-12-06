@@ -498,6 +498,75 @@ warn_if_stale_ids <- function(steam_app_ids) {
     grepl("Requested game IDs are not valid VGI IDs", body, fixed = TRUE)
 }
 
+#' Split an over-long identifier filter into several queries.
+#'
+#' Identifier filters travel in the URL, and the API answers 414
+#' "Request-URI Too Large" somewhere between 1,500 and 1,800 Steam App IDs.
+#' When a game endpoint's query carries exactly one identifier filter
+#' (`steamAppIds`, `vgiIds` or `slugs`) longer than
+#' `getOption("vgi.max_id_chars", 6000)` characters, this returns one query
+#' per chunk of IDs; otherwise it returns the query unchanged, in a list of
+#' one. Company endpoints are left alone: their identifier filters behave
+#' differently.
+#' @noRd
+.vgi_split_id_filter <- function(endpoint, query_params) {
+  whole <- list(query_params)
+  if (!grepl("^(historical-data|games/metadata|player-insights/games/)", endpoint)) return(whole)
+  present <- intersect(c("steamAppIds", "vgiIds", "slugs"), names(query_params))
+  if (length(present) != 1) return(whole)
+  budget <- as.numeric(getOption("vgi.max_id_chars", 6000))
+  value <- as.character(query_params[[present]])
+  if (length(value) != 1 || is.na(value) || nchar(value) <= budget) return(whole)
+  ids <- strsplit(value, ",", fixed = TRUE)[[1]]
+  # Greedy packing: each chunk's comma-separated length stays within budget.
+  ends <- cumsum(nchar(ids) + 1L)
+  group <- integer(length(ids))
+  g <- 1L
+  start <- 0
+  for (i in seq_along(ids)) {
+    if (ends[i] - start - 1L > budget && i > 1L && group[i - 1L] == g) {
+      g <- g + 1L
+      start <- ends[i - 1L]
+    }
+    group[i] <- g
+  }
+  lapply(split(ids, group), function(chunk) {
+    qp <- query_params
+    qp[[present]] <- paste(chunk, collapse = ",")
+    qp$cursor <- NULL
+    qp
+  })
+}
+
+#' Fetch each chunk of a split identifier filter and bind the rows.
+#'
+#' With identifier filters the API ignores `limit` and `cursor` and returns
+#' every matching row, so each chunk is one request and `next_cursor` is
+#' NULL. A chunk whose IDs are all unknown (the `games/metadata` 404) counts
+#' as empty, as it would inside a larger list; the error is raised only when
+#' every chunk fails that way, which is what a single request would do.
+#' @noRd
+.vgi_fetch_v4_id_chunks <- function(endpoint, chunks, auth_token = NULL, headers = list()) {
+  pages <- list()
+  unknown <- NULL
+  n_unknown <- 0L
+  for (qp in chunks) {
+    rows <- tryCatch(
+      .vgi_fetch_v4_pages(endpoint, qp, auth_token = auth_token, headers = headers)$results,
+      vgi_http_error = function(e) {
+        if (!identical(as.integer(e$status), 404L)) stop(e)
+        unknown <<- e
+        n_unknown <<- n_unknown + 1L
+        NULL
+      }
+    )
+    if (is.data.frame(rows) && nrow(rows) > 0) pages[[length(pages) + 1]] <- rows
+  }
+  if (n_unknown == length(chunks)) stop(unknown)
+  results <- if (length(pages) == 0) data.frame() else dplyr::bind_rows(pages)
+  list(results = results, next_cursor = NULL)
+}
+
 #' Fetch one or every page of a v4 cursor-paginated endpoint.
 #'
 #' Returns a list with `results` (data frame, possibly empty) and
@@ -510,6 +579,9 @@ warn_if_stale_ids <- function(steam_app_ids) {
 #' `nextCursor` repeats the previous one is therefore a replay of a page
 #' already collected: it is discarded and paging stops.
 #'
+#' An identifier filter too long for one URL is split and fetched in chunks
+#' (see `.vgi_split_id_filter()`).
+#'
 #' A 404 that only means "nothing here" (see `.vgi_is_empty_page_404()`) is
 #' an empty final page: rows already collected are kept and `next_cursor` is
 #' NULL.
@@ -517,6 +589,10 @@ warn_if_stale_ids <- function(steam_app_ids) {
 .vgi_fetch_v4_pages <- function(endpoint, query_params = list(), auth_token = NULL,
                                 headers = list(), all_pages = FALSE,
                                 max_pages = getOption("vgi.max_pages", 1000)) {
+  chunks <- .vgi_split_id_filter(endpoint, query_params)
+  if (length(chunks) > 1) {
+    return(.vgi_fetch_v4_id_chunks(endpoint, chunks, auth_token, headers))
+  }
   pages <- list()
   cursor <- query_params$cursor
   next_cursor <- NULL
