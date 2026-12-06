@@ -196,3 +196,76 @@ test_that("single-game player-insights wrappers still raise other errors", {
   )
   expect_error(vgi_insights_playtime(730, auth_token = "test"), class = "vgi_http_error")
 })
+
+# Answer an ID-filtered request with one steam row per requested ID.
+mock_by_ids <- function(respond, log = new.env()) {
+  log$calls <- list()
+  testthat::local_mocked_bindings(
+    make_api_request = function(endpoint, query_params = list(), ...) {
+      log$calls[[length(log$calls) + 1]] <- c(list(endpoint = endpoint), query_params)
+      key <- intersect(c("steamAppIds", "vgiIds", "slugs"), names(query_params))
+      respond(strsplit(query_params[[key]], ",", fixed = TRUE)[[1]])
+    },
+    .package = "videogameinsightsR",
+    .env = parent.frame()
+  )
+  log
+}
+
+test_that("a long ID list is split across requests and ranked over the union", {
+  ids <- 2000001:2000010
+  log <- mock_by_ids(function(asked) {
+    asked <- as.integer(asked)
+    list(nextCursor = max(asked), results = snapshot_rows(asked, asked - 2000000))
+  })
+  withr::local_options(vgi.max_id_chars = 31)   # four 7-digit IDs per request
+
+  ccu <- vgi_concurrent_players_by_date("2026-11-29", steam_app_ids = ids, auth_token = "test")
+  expect_equal(length(log$calls), 3)
+  asked <- unlist(lapply(log$calls, function(q) strsplit(q$steamAppIds, ",")[[1]]))
+  expect_equal(as.integer(asked), ids)
+  expect_true(all(vapply(log$calls, function(q) is.null(q$cursor), logical(1))))
+  expect_equal(ccu$steam_app_id, rev(ids))
+  expect_equal(ccu$concurrent_rank, 1:10)
+
+  log$calls <- list()
+  snap <- vgi_historical_data_by_date("2026-11-29", steam_app_ids = ids, auth_token = "test")
+  expect_equal(length(log$calls), 3)
+  expect_setequal(snap$steam_app_id, ids)
+  expect_null(attr(snap, "next_cursor"))
+})
+
+test_that("a short ID list is still one request and keeps its cursor", {
+  log <- mock_by_ids(function(asked) {
+    asked <- as.integer(asked)
+    list(nextCursor = max(asked), results = snapshot_rows(asked, asked))
+  })
+  snap <- vgi_historical_data_by_date("2026-11-29", steam_app_ids = 2000001:2000010, auth_token = "test")
+  expect_equal(length(log$calls), 1)
+  expect_equal(nrow(snap), 10)
+  expect_equal(attr(snap, "next_cursor"), 2000010)
+})
+
+test_that("a split metadata list tolerates a chunk of unknown IDs but not a list of them", {
+  known <- 2000001:2000004
+  log <- mock_by_ids(function(asked) {
+    hit <- intersect(as.integer(asked), known)
+    if (length(hit) == 0) vgi_404(body_bad_ids)
+    list(nextCursor = max(hit), results = data.frame(vgiId = hit, slug = paste0("g", hit), name = "Game"))
+  })
+  withr::local_options(vgi.max_id_chars = 31)
+
+  mixed <- vgi_games_metadata(vgi_ids = c(known, 9000001:9000004), auth_token = "test")
+  expect_equal(length(log$calls), 2)
+  expect_equal(sort(mixed$vgi_id), known)
+
+  expect_error(vgi_games_metadata(vgi_ids = 9000001:9000008, auth_token = "test"),
+               class = "vgi_http_error")
+})
+
+test_that("company endpoints do not split their ID filters", {
+  log <- mock_by_ids(function(asked) list(nextCursor = NULL, results = data.frame()))
+  withr::local_options(vgi.max_id_chars = 31)
+  vgi_publishers_overview(vgi_ids = 2000001:2000010, auth_token = "test")
+  expect_equal(length(log$calls), 1)
+})

@@ -2,6 +2,14 @@
 
 ## Paging fixes
 
+* Long ID lists no longer fail with a 414 "Request-URI Too Large". The API
+  takes `steam_app_ids`, `vgi_ids` and `slugs` in the URL and rejected lists
+  of more than about 1,500 Steam App IDs. The `*_by_date` functions,
+  `vgi_historical_data_by_date()`, `vgi_games_metadata()` and the
+  `vgi_all_games_*` player-insights functions now split a long list into
+  several requests and bind the rows, so ranks still cover the whole list.
+  The chunk size is set by `options(vgi.max_id_chars = 6000)`. A split call
+  returns a `NULL` `next_cursor`.
 * `vgi_concurrent_players_by_date()`, `vgi_active_players_by_date()`,
   `vgi_revenue_by_date()`, `vgi_units_sold_by_date()`,
   `vgi_reviews_by_date()`, `vgi_followers_by_date()` and
