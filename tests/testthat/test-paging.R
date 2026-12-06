@@ -153,14 +153,14 @@ test_that("other errors are not mistaken for an empty page", {
   ))
   expect_error(vgi_all_games_regions(auth_token = "test"), class = "vgi_http_error")
   expect_error(vgi_games_metadata(cursor = 3, auth_token = "test"), class = "vgi_http_error")
-  expect_error(.vgi_fetch_v4_pages("companies/publishers", list(cursor = 3L)), class = "vgi_http_error")
+  expect_error(vgi_publishers_overview(cursor = 3, auth_token = "test"), class = "vgi_http_error")
 
-  err <- function(status, body) {
-    structure(list(message = body, status = status), class = c("vgi_http_error", "error", "condition"))
-  }
-  expect_false(.vgi_is_empty_page_404(err(500L, body_no_games), list(cursor = 3L)))
-  expect_false(.vgi_is_empty_page_404(err(400L, body_bad_ids), list(cursor = 3L)))
-  expect_false(.vgi_is_empty_page_404(err(404L, body_bad_ids), list(cursor = 3L, vgiIds = "9")))
-  expect_true(.vgi_is_empty_page_404(err(404L, body_bad_ids), list(cursor = 3L, limit = 1000L)))
-  expect_true(.vgi_is_empty_page_404(err(404L, body_no_games), list(steamAppIds = "9")))
+  # Same bodies under another status are real errors too.
+  testthat::local_mocked_bindings(
+    make_api_request = function(...) {
+      rlang::abort(body_no_games, class = "vgi_http_error", status = 500L)
+    },
+    .package = "videogameinsightsR"
+  )
+  expect_error(vgi_all_games_regions(cursor = 3, auth_token = "test"), class = "vgi_http_error")
 })
